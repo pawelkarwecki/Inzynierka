@@ -37,7 +37,7 @@ def data_preprocessing(df):
 
     #Four Factors
     merged_df['EFG_PCT'] = (merged_df['FGM'] + 0.5 * merged_df['FG3M']) / merged_df['FGA'] * 100
-    merged_df['TOV_PCT'] = merged_df['TOV'] / (merged_df['FGA'] + 0.44 * merged_df['FTA'] + merged_df['TOV']) * 100
+    merged_df['TOV_PCT'] = merged_df['TOV'] / merged_df['POSS'] * 100
     merged_df['OREB_PCT'] = merged_df['OREB'] / (merged_df['OREB'] + opp_dreb) * 100
     merged_df['FT_RATE'] = merged_df['FTA'] / merged_df['FGA'] * 100
 
