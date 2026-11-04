@@ -6,6 +6,7 @@ def data_preprocessing(df):
     df.sort_values(by='GAME_DATE', ascending=True)
 
     spread_data = pd.read_csv("spread_data.csv")
+    spread_data['game_date'] = pd.to_datetime(spread_data['game_date'])
 
     #Usuwanie niepotrzebnych kolumn
     df.drop(columns=['SEASON_ID', 'TEAM_ID', 'TEAM_NAME', 'MIN', 'VIDEO_AVAILABLE'], inplace=True)
@@ -20,8 +21,13 @@ def data_preprocessing(df):
 
 
     #Dodanie kolumny ze spreadem
-    merged_df = pd.merge(df, spread_data, how='left', left_on='GAME_ID', right_on='game_id')
-    merged_df.drop(columns=['game_id', 'game_date', 'Unnamed: 0'], inplace=True)
+    merged_df = pd.merge(df, spread_data, how='left', left_on=['GAME_DATE', "TEAM_ABBREVIATION", "MATCHUP"], right_on=['game_date', 'home_team_name', 'away_team_name'])
+    merged_df.drop(columns=['game_date', 'Unnamed: 0', 'home_team_name', 'away_team_name'], inplace=True)
+    merged_df = pd.merge(merged_df, spread_data, how='left', left_on=['GAME_DATE', "TEAM_ABBREVIATION", "MATCHUP"], right_on=['game_date', 'away_team_name', 'home_team_name'])
+    merged_df.drop(columns=['game_date', 'Unnamed: 0', 'home_team_name', 'away_team_name'], inplace=True)
+    merged_df['home_team_spread'] = merged_df['home_team_spread_x'].combine_first(merged_df['home_team_spread_y'])
+    merged_df.drop(columns=['home_team_spread_x', 'home_team_spread_y'], inplace=True)
+
 
     #Dodanie kolumny ze spreadem w zależności od tego czy drużyna gra u siebie czy na wyjeździe
     merged_df['SPREAD'] = merged_df['home_team_spread'].where(
