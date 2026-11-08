@@ -27,7 +27,7 @@ def lag_create(df, n_lag, weights = None):
         #DIFF 
         own_wr = win_rate.reindex(pd.MultiIndex.from_arrays([team_df['GAME_ID'], team_df['TEAM_ABBREVIATION']])).values
         opp_wr = win_rate.reindex(pd.MultiIndex.from_arrays([team_df['GAME_ID'], team_df['MATCHUP']])).values
-        not_lagged_df[f"DIFF_lag_{n_lag}"] = np.where(team_df['HOME'] == 1, own_wr - opp_wr, opp_wr - own_wr)
+        not_lagged_df[f"DIFF"] = np.where(team_df['HOME'] == 1, own_wr - opp_wr, opp_wr - own_wr)
 
         if weights is not None:
             lagged_df = team_df.drop(columns=['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 'TEAM_ABBREVIATION', 'GAME_DATE', 'GAME_ID', 'MATCHUP']).shift(1).rolling(n_lag).apply(lambda x: np.dot(x, weights) / sum(weights), raw=True)
@@ -35,7 +35,7 @@ def lag_create(df, n_lag, weights = None):
             lagged_df = team_df.drop(columns=['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 'TEAM_ABBREVIATION', 'GAME_DATE', 'GAME_ID', 'MATCHUP'])
             lagged_df = lagged_df.shift(1).rolling(n_lag).mean()
 
-        lagged_df.columns = [f"{col}_lag_{n_lag}" for col in lagged_df.columns]
+        lagged_df.columns = [f"{col}" for col in lagged_df.columns]
         final_team_df = pd.concat([not_lagged_df, lagged_df], axis=1).dropna()
         final_df.append(final_team_df)
 

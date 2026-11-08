@@ -65,8 +65,8 @@ def data_preprocessing(df):
     
     return merged_df
 
-start_elo = 1500
-mean_elo = 1505
+start_elo = 1300
+mean_elo = 1305
 home_advantage = 100
 K = 20
 
@@ -77,8 +77,8 @@ class EloRating:
         self.home_advantage = home_advantage
         self.K = K
 
-    def calculate_K(self, mov, elo_diff_winner):
-        return self.K * (mov + 3) ** 0.8 / (7.5 + 0.006 * elo_diff_winner)
+    #def calculate_K(self, mov, elo_diff_winner):
+        #return self.K * (mov + 3) ** 0.8 / (7.5 + 0.006 * elo_diff_winner)
 
     def new_season(self, elo):
         return 0.75 * elo + 0.25 * self.mean_elo
@@ -128,8 +128,8 @@ class EloRating:
             home_won = points[h] > points[a]
             result_home, result_away = (1, 0) if home_won else (0, 1)
 
-            elo_diff_winner = (home_adj - away_elo) if home_won else (away_elo - home_adj)
-            K = self.calculate_K(abs(points[h] - points[a]), elo_diff_winner)
+            #elo_diff_winner = (home_adj - away_elo) if home_won else (away_elo - home_adj)
+            #K = self.calculate_K(abs(points[h] - points[a]), elo_diff_winner)
 
             # stan sprzed meczu zapisany w obu wierszach
             elo[h], elo_opp[h] = home_elo, away_elo
