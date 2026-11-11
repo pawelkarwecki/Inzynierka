@@ -22,7 +22,8 @@ def lag_create(df, n_lag, weights = None):
 
     for team in df['TEAM_ABBREVIATION'].unique():
         team_df = df[df['TEAM_ABBREVIATION'] == team].sort_values(by='GAME_DATE', ascending=True)
-        not_lagged_df = team_df[['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS']].copy()
+        #Identyfikatory zostają w wyniku - workflow dzieli dane chronologicznie po GAME_DATE
+        not_lagged_df = team_df[['GAME_ID', 'GAME_DATE', 'TEAM_ABBREVIATION', 'MATCHUP', 'WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS']].copy()
 
         #DIFF 
         own_wr = win_rate.reindex(pd.MultiIndex.from_arrays([team_df['GAME_ID'], team_df['TEAM_ABBREVIATION']])).values
