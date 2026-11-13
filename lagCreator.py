@@ -23,7 +23,7 @@ def lag_create(df, n_lag, weights = None):
     for team in df['TEAM_ABBREVIATION'].unique():
         team_df = df[df['TEAM_ABBREVIATION'] == team].sort_values(by='GAME_DATE', ascending=True)
         #Identyfikatory zostają w wyniku - workflow dzieli dane chronologicznie po GAME_DATE
-        not_lagged_df = team_df[['GAME_ID', 'GAME_DATE', 'TEAM_ABBREVIATION', 'MATCHUP', 'WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS']].copy()
+        not_lagged_df = team_df[['GAME_ID', 'GAME_DATE', 'TEAM_ABBREVIATION', 'MATCHUP', 'WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 'ELO', 'ELO_OPP']].copy()
 
         #DIFF 
         own_wr = win_rate.reindex(pd.MultiIndex.from_arrays([team_df['GAME_ID'], team_df['TEAM_ABBREVIATION']])).values
@@ -31,9 +31,11 @@ def lag_create(df, n_lag, weights = None):
         not_lagged_df[f"DIFF"] = np.where(team_df['HOME'] == 1, own_wr - opp_wr, opp_wr - own_wr)
 
         if weights is not None:
-            lagged_df = team_df.drop(columns=['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 'TEAM_ABBREVIATION', 'GAME_DATE', 'GAME_ID', 'MATCHUP']).shift(1).rolling(n_lag).apply(lambda x: np.dot(x, weights) / sum(weights), raw=True)
+            lagged_df = team_df.drop(columns=['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 
+                                              'TEAM_ABBREVIATION', 'GAME_DATE', 'GAME_ID', 'MATCHUP', 
+                                              'ELO', 'ELO_OPP']).shift(1).rolling(n_lag).apply(lambda x: np.dot(x, weights) / sum(weights), raw=True)
         else:
-            lagged_df = team_df.drop(columns=['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 'TEAM_ABBREVIATION', 'GAME_DATE', 'GAME_ID', 'MATCHUP'])
+            lagged_df = team_df.drop(columns=['WL', 'HOME', 'SPREAD', 'SPREAD_WIN', 'REST_DAYS', 'TEAM_ABBREVIATION', 'GAME_DATE', 'GAME_ID', 'MATCHUP', 'ELO', 'ELO_OPP'])
             lagged_df = lagged_df.shift(1).rolling(n_lag).mean()
 
         lagged_df.columns = [f"{col}" for col in lagged_df.columns]

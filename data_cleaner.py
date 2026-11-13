@@ -3,7 +3,7 @@ import numpy as np
 
 def data_preprocessing(df):
     df["GAME_DATE"] = pd.to_datetime(df["GAME_DATE"])
-    df.sort_values(by='GAME_DATE', ascending=True)
+    df.sort_values(by='GAME_DATE', ascending=True, inplace=True)
 
     spread_data = pd.read_csv("spread_data.csv")
     spread_data['game_date'] = pd.to_datetime(spread_data['game_date'])
