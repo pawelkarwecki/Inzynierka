@@ -43,7 +43,7 @@ models_with_params = {
     },
 
     "LogisticRegression": {
-        "model": LogisticRegression(max_iter=1000),
+        "model": LogisticRegression(max_iter=5000),
         "params": {
             "C": [0.01, 0.1, 1, 10]
         }
@@ -88,8 +88,8 @@ def dataset_lag_prepare(df, n, weights = None, stats = ['FGM', 'FG_PCT', 'FG3M',
     return merged
 
 def dataset_split(df):
-    df_train = df[df["GAME_DATE"] <= "2026-03-01"]
-    df_test = df[df["GAME_DATE"] > "2026-03-01"]
+    df_train = df[(df["GAME_DATE"] < "2026-02-09") & (df["GAME_DATE"] >= "2025-11-09")]
+    df_test = df[df["GAME_DATE"] >= "2026-02-09"]
     X_train, y_train = df_train.drop(columns=["WL"]), df_train["WL"]
     X_test, y_test = df_test.drop(columns=["WL"]), df_test["WL"]
     return X_train, y_train, X_test, y_test
@@ -123,32 +123,46 @@ def dataset_transform(X_fit, X_apply, operation):
 
 
 def CV_dates(dates, split = 5):
+    dates = pd.Series(dates).reset_index(drop=True)
     unique_dates = np.sort(dates.unique())
 
     splitter = TimeSeriesSplit(n_splits=split)
 
     splits = []
 
-    for train_idx, val_idx in splitter.split(unique_dates):
+    prev_val_start = None
 
-        train_dates = unique_dates[train_idx]
+    for train_idx, val_idx in splitter.split(unique_dates):
+        train_start = train_idx[0] if prev_val_start is None else prev_val_start
+        train_dates = unique_dates[train_start:val_idx[0]]
         val_dates = unique_dates[val_idx]
 
         train_rows = np.flatnonzero(
-            pd.Series(dates).isin(train_dates).to_numpy()
+            dates.isin(train_dates).to_numpy()
         )
 
         val_rows = np.flatnonzero(
-            pd.Series(dates).isin(val_dates).to_numpy()
+            dates.isin(val_dates).to_numpy()
         )
 
         splits.append((train_rows, val_rows))
+        prev_val_start = val_idx[0]
 
     return splits
+
+def date_folds(dates, split = 10):
+    dates = pd.Series(dates).reset_index(drop=True)
+    unique_dates = dates.sort_values().unique()
+
+    return [
+        dates.index[dates.isin(date_group)].to_numpy()
+        for date_group in np.array_split(unique_dates, min(split, len(unique_dates)))
+    ]
 
 def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, save_dir=None):
 
     train_dates = X_train["GAME_DATE"]
+    test_dates = X_test["GAME_DATE"]
 
     results = []
     best_models = {}
@@ -163,11 +177,13 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
     X_train, X_test = X_train.drop(columns=drop_columns), X_test.drop(columns=drop_columns)
 
     cv_splits = CV_dates(train_dates, split)
+    test_splits = date_folds(test_dates, split)
 
     for model_name, params in models_with_params.items():
 
         best_score = -np.inf
         best_params = None
+        best_fold_metrics = None
 
         print(f"Trenowanie modelu: {model_name}, lag: {lag}")
 
@@ -217,10 +233,11 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
 
             mean_results = pd.DataFrame(fold_results).mean()
 
-            if mean_results["AUC"] > best_score:
-                best_score = mean_results["AUC"]
+            if mean_results["Accuracy"] > best_score:
+                best_score = mean_results["Accuracy"]
                 best_params = params
                 best_cv_metrics = mean_results
+                best_fold_metrics = [dict(metrics) for metrics in fold_results]
 
         X_train_t, X_test_t, transformer = dataset_transform(
             X_train, X_test, operation)
@@ -238,6 +255,20 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
             "Log-loss": log_loss(y_test, Y_prob_test, labels=[0, 1])
         }
 
+        test_fold_metrics = []
+        for test_idx in test_splits:
+            y_test_fold = y_test.iloc[test_idx]
+            y_prob_fold = Y_prob_test[test_idx]
+            
+            test_fold_metrics.append({
+                "Accuracy": accuracy_score(y_test_fold, y_pred_test[test_idx]),
+                "AUC": roc_auc_score(y_test_fold, y_prob_fold),
+                "F1": f1_score(y_test_fold, y_pred_test[test_idx]),
+                "Log-loss": log_loss(
+                    y_test_fold, y_prob_fold, labels=[0, 1]
+                )
+            })
+
         results.append({
         "Lag": lag,
         "Method": operation,
@@ -254,7 +285,9 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
         best_models[model_name] = {
         "model": best_model,
         "transformer": transformer,
-        "params": best_params
+        "params": best_params,
+        "cv_metrics": best_fold_metrics,
+        "test_fold_metrics": test_fold_metrics,
     }
     results_df = pd.DataFrame(results)
 
