@@ -27,7 +27,7 @@ models_with_params = {
     },
 
     "RandomForest": {
-        "model": RandomForestClassifier(),
+        "model": RandomForestClassifier(random_state=42),
         "params": {
             "n_estimators": [50, 100, 200],
             "max_depth": [None, 5, 10]
@@ -35,7 +35,7 @@ models_with_params = {
     },
 
     "SVM": {
-        "model": SVC(probability=True),
+        "model": SVC(probability=False, random_state=42),
         "params": {
             "C": [0.1, 1, 5, 10],
             "kernel": ["linear", "rbf"]
@@ -43,14 +43,14 @@ models_with_params = {
     },
 
     "LogisticRegression": {
-        "model": LogisticRegression(max_iter=5000),
+        "model": LogisticRegression(max_iter=5000, random_state=42),
         "params": {
             "C": [0.01, 0.1, 1, 10]
         }
     },
 
     "StochasticGradientBoosting": {
-        "model": GradientBoostingClassifier(subsample=0.8),
+        "model": GradientBoostingClassifier(subsample=0.8, random_state=42),
         "params": {
             "n_estimators": [50, 100, 200],
             "learning_rate": [0.01, 0.1]
@@ -58,7 +58,7 @@ models_with_params = {
     },
 
     "XGBoost": {
-        "model": XGBClassifier(),
+        "model": XGBClassifier(random_state=42),
         "params": {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5]
@@ -101,20 +101,6 @@ def dataset_transform(X_fit, X_apply, operation):
 
     elif operation == "Standard":
         transformer = StandardScaler()
-
-    elif operation == "Box-Cox":
-        transformer = PowerTransformer(method="yeo-johnson")
-
-    elif operation == "PCA":
-        scaler = StandardScaler()
-        X_fit_scaled = scaler.fit_transform(X_fit)
-        X_apply_scaled = scaler.transform(X_apply)
-
-        pca = PCA()
-        X_fit_transformed = pca.fit_transform(X_fit_scaled)
-        X_apply_transformed = pca.transform(X_apply_scaled)
-
-        return X_fit_transformed, X_apply_transformed, (scaler, pca)
 
     X_fit_transformed = transformer.fit_transform(X_fit)
     X_apply_transformed = transformer.transform(X_apply)
@@ -211,8 +197,13 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
 
                 y_pred = model.predict(X_fold_val_t)
 
-                y_prob = model.predict_proba(X_fold_val_t)[:, 1]
-    
+                if model_name == "SVM":
+                    y_prob = model.decision_function(X_fold_val_t)
+                    log_loss_val = np.nan
+                else:
+                    y_prob = model.predict_proba(X_fold_val_t)[:, 1]
+                    log_loss_val = log_loss(y_fold_val, y_prob)
+
                 metrics = {
                     "Accuracy": accuracy_score(
                         y_fold_val, y_pred
@@ -223,10 +214,7 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
                     "F1": f1_score(
                         y_fold_val, y_pred
                     ),
-                    "Log-loss": log_loss(
-                        y_fold_val, y_prob,
-                        labels=[0, 1]
-                    )
+                    "Log-loss": log_loss_val
                 }
 
                 fold_results.append(metrics)
@@ -246,27 +234,32 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
         best_model.fit(X_train_t, y_train)
 
         y_pred_test = best_model.predict(X_test_t)
-        Y_prob_test = best_model.predict_proba(X_test_t)[:, 1]
+
+        if model_name == "SVM":
+            Y_prob_test = best_model.decision_function(X_test_t)
+            log_loss_val = np.nan
+        else:
+            Y_prob_test = best_model.predict_proba(X_test_t)[:, 1]
+            log_loss_val = log_loss(y_test, Y_prob_test, labels=[0,1])
 
         test_metrics = {
             "Accuracy": accuracy_score(y_test, y_pred_test),
             "AUC": roc_auc_score(y_test, Y_prob_test),
             "F1": f1_score(y_test, y_pred_test),
-            "Log-loss": log_loss(y_test, Y_prob_test, labels=[0, 1])
+            "Log-loss": log_loss_val
         }
 
         test_fold_metrics = []
         for test_idx in test_splits:
             y_test_fold = y_test.iloc[test_idx]
             y_prob_fold = Y_prob_test[test_idx]
+            log_loss_val = log_loss(y_test_fold, y_prob_fold, labels=[0,1]) if model_name != "SVM" else np.nan
             
             test_fold_metrics.append({
                 "Accuracy": accuracy_score(y_test_fold, y_pred_test[test_idx]),
                 "AUC": roc_auc_score(y_test_fold, y_prob_fold),
                 "F1": f1_score(y_test_fold, y_pred_test[test_idx]),
-                "Log-loss": log_loss(
-                    y_test_fold, y_prob_fold, labels=[0, 1]
-                )
+                "Log-loss": log_loss_val
             })
 
         results.append({
