@@ -142,7 +142,7 @@ def dataset_lag_prepare(df, n, weights = None, stats = ['FGM', 'FG_PCT', 'FG3M',
     return merged
 
 def dataset_split(df):
-    df_train = df[(df["GAME_DATE"] < "2026-02-09") & (df["GAME_DATE"] >= "2025-11-09")]
+    df_train = df[(df["GAME_DATE"] < "2026-02-09") & (df["GAME_DATE"] >= "2025-11-13")]
     df_test = df[df["GAME_DATE"] >= "2026-02-09"]
     X_train, y_train = df_train.drop(columns=["WL"]), df_train["WL"]
     X_test, y_test = df_test.drop(columns=["WL"]), df_test["WL"]
