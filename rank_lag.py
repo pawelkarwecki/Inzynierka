@@ -116,7 +116,7 @@ def choose_lag(model_names):
     rank_pos = sorted(rank_pos.items(), key = lambda x: x[1])
 
     if rank_pos[0][1] < rank_pos[1][1]:
-        return rank_pos[0][1]
+        return rank_pos[0][0]
     else:
         winners = {rank_pos[i][0]: 0 for i in range(0, 3)}
 

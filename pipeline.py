@@ -10,12 +10,15 @@ from sklearn.ensemble import GradientBoostingClassifier
 from xgboost import XGBClassifier
 from sklearn.metrics import accuracy_score, roc_auc_score, f1_score, log_loss
 from sklearn.model_selection import TimeSeriesSplit, ParameterGrid
+from sklearn.base import clone
 import numpy as np
 import pandas as pd
 import joblib
+import optuna
 from pathlib import Path
 import warnings
 warnings.simplefilter(action='ignore', category=FutureWarning)
+optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 models_with_params = {
     "KNN": {
@@ -65,6 +68,57 @@ models_with_params = {
         }
     }
 }
+
+# przy split=20 najmniejszy fold treningowy ma 11 meczów, stąd małe n_neighbors, min_samples_leaf i min_child_weight
+def optuna_params(trial, model_name):
+
+    if model_name == "KNN":
+        return {
+            "n_neighbors": trial.suggest_int("n_neighbors", 3, 10),
+            "weights": trial.suggest_categorical("weights", ["uniform", "distance"]),
+            "p": trial.suggest_int("p", 1, 2)
+        }
+
+    elif model_name == "RandomForest":
+        return {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
+            "max_depth": trial.suggest_int("max_depth", 2, 12),
+            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 1, 10),
+            "max_features": trial.suggest_float("max_features", 0.1, 1.0)
+        }
+
+    elif model_name == "SVM":
+        params = {
+            "C": trial.suggest_float("C", 0.01, 50, log=True),
+            "kernel": trial.suggest_categorical("kernel", ["linear", "rbf"])
+        }
+        if params["kernel"] == "rbf":
+            params["gamma"] = trial.suggest_float("gamma", 1e-3, 10, log=True)
+        return params
+
+    elif model_name == "LogisticRegression":
+        return {
+            "C": trial.suggest_float("C", 1e-3, 100, log=True)
+        }
+
+    elif model_name == "StochasticGradientBoosting":
+        return {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
+            "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
+            "max_depth": trial.suggest_int("max_depth", 2, 6),
+            "subsample": trial.suggest_float("subsample", 0.5, 1.0),
+            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 1, 10)
+        }
+
+    elif model_name == "XGBoost":
+        return {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
+            "max_depth": trial.suggest_int("max_depth", 2, 8),
+            "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
+            "subsample": trial.suggest_float("subsample", 0.5, 1.0),
+            "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
+            "min_child_weight": trial.suggest_int("min_child_weight", 1, 5)
+        }
 
 
 def dataset_lag_prepare(df, n, weights = None, stats = ['FGM', 'FG_PCT', 'FG3M', 'FG3_PCT', 'FTM', 
@@ -145,7 +199,56 @@ def date_folds(dates, split = 10):
         for date_group in np.array_split(unique_dates, min(split, len(unique_dates)))
     ]
 
-def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, save_dir=None):
+def cv_evaluate(X_train, y_train, model_name, params, operation, cv_splits):
+
+    fold_results = []
+
+    for train_idx, val_idx in cv_splits:
+        X_fold_train = X_train.iloc[train_idx]
+        X_fold_val = X_train.iloc[val_idx]
+
+        y_fold_train = y_train.iloc[train_idx]
+        y_fold_val = y_train.iloc[val_idx]
+
+        # Transformacja bez leakage
+        X_fold_train_t, X_fold_val_t, _ = dataset_transform(
+            X_fold_train,
+            X_fold_val,
+            operation
+        )
+
+        model = clone(models_with_params[model_name]["model"]).set_params(**params)
+
+        model.fit(X_fold_train_t, y_fold_train)
+
+        y_pred = model.predict(X_fold_val_t)
+
+        if model_name == "SVM":
+            y_prob = model.decision_function(X_fold_val_t)
+            log_loss_val = np.nan
+        else:
+            y_prob = model.predict_proba(X_fold_val_t)[:, 1]
+            log_loss_val = log_loss(y_fold_val, y_prob)
+
+        metrics = {
+            "Accuracy": accuracy_score(
+                y_fold_val, y_pred
+            ),
+            "AUC": roc_auc_score(
+                y_fold_val, y_prob
+            ),
+            "F1": f1_score(
+                y_fold_val, y_pred
+            ),
+            "Log-loss": log_loss_val
+        }
+
+        fold_results.append(metrics)
+
+    return fold_results
+
+def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, save_dir=None,
+                use_optuna=False, n_trials=100, features=None):
 
     train_dates = X_train["GAME_DATE"]
     test_dates = X_test["GAME_DATE"]
@@ -162,6 +265,9 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
 
     X_train, X_test = X_train.drop(columns=drop_columns), X_test.drop(columns=drop_columns)
 
+    if features is not None:
+        X_train, X_test = X_train[features], X_test[features]
+
     cv_splits = CV_dates(train_dates, split)
     test_splits = date_folds(test_dates, split)
 
@@ -173,64 +279,38 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
 
         print(f"Trenowanie modelu: {model_name}, lag: {lag}")
 
-        for params in ParameterGrid(params["params"]):
+        if use_optuna:
 
-            fold_results = []
+            def objective(trial):
+                fold_results = cv_evaluate(X_train, y_train, model_name, optuna_params(trial, model_name),
+                                           operation, cv_splits)
+                trial.set_user_attr("fold_results", fold_results)
+                return pd.DataFrame(fold_results).mean()["Accuracy"]
 
-            for train_idx, val_idx in cv_splits:
-                X_fold_train = X_train.iloc[train_idx]
-                X_fold_val = X_train.iloc[val_idx]
+            study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=42))
+            study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
 
-                y_fold_train = y_train.iloc[train_idx]
-                y_fold_val = y_train.iloc[val_idx]
+            best_params = study.best_params
+            best_fold_metrics = study.best_trial.user_attrs["fold_results"]
+            best_cv_metrics = pd.DataFrame(best_fold_metrics).mean()
 
-                # Transformacja bez leakage
-                X_fold_train_t, X_fold_val_t, _ = dataset_transform(
-                    X_fold_train,
-                    X_fold_val,
-                    operation
-                )
+        else:
+            for params in ParameterGrid(params["params"]):
 
-                model = models_with_params[model_name]["model"].set_params(**params)
+                fold_results = cv_evaluate(X_train, y_train, model_name, params, operation, cv_splits)
 
-                model.fit(X_fold_train_t, y_fold_train)
+                mean_results = pd.DataFrame(fold_results).mean()
 
-                y_pred = model.predict(X_fold_val_t)
-
-                if model_name == "SVM":
-                    y_prob = model.decision_function(X_fold_val_t)
-                    log_loss_val = np.nan
-                else:
-                    y_prob = model.predict_proba(X_fold_val_t)[:, 1]
-                    log_loss_val = log_loss(y_fold_val, y_prob)
-
-                metrics = {
-                    "Accuracy": accuracy_score(
-                        y_fold_val, y_pred
-                    ),
-                    "AUC": roc_auc_score(
-                        y_fold_val, y_prob
-                    ),
-                    "F1": f1_score(
-                        y_fold_val, y_pred
-                    ),
-                    "Log-loss": log_loss_val
-                }
-
-                fold_results.append(metrics)
-
-            mean_results = pd.DataFrame(fold_results).mean()
-
-            if mean_results["Accuracy"] > best_score:
-                best_score = mean_results["Accuracy"]
-                best_params = params
-                best_cv_metrics = mean_results
-                best_fold_metrics = [dict(metrics) for metrics in fold_results]
+                if mean_results["Accuracy"] > best_score:
+                    best_score = mean_results["Accuracy"]
+                    best_params = params
+                    best_cv_metrics = mean_results
+                    best_fold_metrics = [dict(metrics) for metrics in fold_results]
 
         X_train_t, X_test_t, transformer = dataset_transform(
             X_train, X_test, operation)
 
-        best_model = models_with_params[model_name]["model"].set_params(**best_params)
+        best_model = clone(models_with_params[model_name]["model"]).set_params(**best_params)
         best_model.fit(X_train_t, y_train)
 
         y_pred_test = best_model.predict(X_test_t)
@@ -297,6 +377,8 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
                 "metrics": model_metrics,
             }
             model_path = Path(save_dir) / operation / model_name
+            if use_optuna:
+                model_path = Path(save_dir) / "Optuna" / operation / model_name
             model_path.mkdir(parents=True, exist_ok=True)
             joblib.dump(
                 artifact,
@@ -305,3 +387,7 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
             )
 
     return results_df, best_models
+
+# Ranking cech, a później zaimplenetować optunę
+# feature importance, stepwise, boruta i dojść do wniosków
+# random forest, sgb i xgboost bo mają wbudowane 
