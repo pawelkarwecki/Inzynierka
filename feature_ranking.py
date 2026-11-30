@@ -8,7 +8,7 @@ from sklearn.feature_selection import SequentialFeatureSelector
 from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import cross_validate
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import MinMaxScaler
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
 
 import pipeline
 import rank_lag
@@ -21,41 +21,50 @@ SPLIT = 20
 DROP_COLUMNS = ["GAME_ID", "GAME_DATE", "TEAM_ABBREVIATION", "MATCHUP", "SPREAD_OPP"]
 
 
-def load_data(lag):
-    df = pipeline.dataset_lag_prepare(pd.read_csv("dane_trening.csv"), lag)
+def load_data(lag, df):
+    df = pipeline.dataset_lag_prepare(df, lag)
     X_train, y_train, X_test, y_test = pipeline.dataset_split(df)
-    cv = pipeline.CV_dates(X_train["GAME_DATE"], SPLIT)
+    cv = pipeline.CV_dates(X_train, SPLIT)
     X_train = X_train.drop(columns=DROP_COLUMNS).reset_index(drop=True)
     X_test = X_test.drop(columns=DROP_COLUMNS).reset_index(drop=True)
     return X_train, y_train.reset_index(drop=True), X_test, y_test.reset_index(drop=True), cv
 
 
-def load_models(lag):
-    return {m: joblib.load(f"models/MinMax/{m}/best_lag_{lag}_MinMax_{m}.joblib")["model"] for m in MODELS}
+def load_models(lag, operation, lag_type):
+    return {m: joblib.load(f"models/{operation}/{m}/best_{lag_type}_{lag}_{operation}_{m}.joblib")["model"] for m in MODELS}
 
 
-def make_model(model):
-    return make_pipeline(MinMaxScaler(), clone(model))
+def make_model(model, operation):
+    if operation == "MinMax":
+        return make_pipeline(MinMaxScaler(), clone(model))
+    elif operation == "Standard":
+        return make_pipeline(StandardScaler(), clone(model))
+    else:
+        print("Nieznana operacja")
+    return make_pipeline(operation, clone(model))
 
 
-def importance(models, X, y):
+def importance(models, X, y, operation):
     return pd.DataFrame(
-        {m: make_model(model).fit(X, y)[-1].feature_importances_ for m, model in models.items()},
+        {m: make_model(model, operation).fit(X, y)[-1].feature_importances_ for m, model in models.items()},
         index=X.columns,
     )
 
 
-def stepwise(models, X, y, cv, metric):
+def stepwise(models, X, y, metric, operation, cv):
     selected = {}
     for m, model in models.items():
-        sfs = SequentialFeatureSelector(make_model(model), n_features_to_select="auto", tol=0.001,
-                                        direction="forward", scoring=SCORING[metric], cv=cv, n_jobs=-1)
+        sfs = SequentialFeatureSelector(make_model(model, operation), n_features_to_select="auto", tol=0.001,
+                                        direction="forward", scoring=SCORING[metric], cv=cv, n_jobs=2)
         selected[m] = list(sfs.fit(X, y).get_feature_names_out())
     return selected
 
 
-def boruta(models, X, y):
-    X_scaled = MinMaxScaler().fit_transform(X)
+def boruta(models, X, y, operation):
+    if operation == "MinMax":
+        X_scaled = MinMaxScaler().fit_transform(X)
+    else:
+        X_scaled = StandardScaler().fit_transform(X)
     selectors = {}
     for m, model in models.items():
         model = clone(model)
@@ -84,8 +93,8 @@ def rank_features(imp, selected, selectors):
     return ranking
 
 
-def evaluate(model, X_train, y_train, X_test, y_test, cv):
-    model = make_model(model)
+def evaluate(model, X_train, y_train, X_test, y_test, cv, operation):
+    model = make_model(model, operation)
     scores = cross_validate(model, X_train, y_train, cv=cv, scoring=["roc_auc", "accuracy"])
     model.fit(X_train, y_train)
     return {
@@ -96,20 +105,20 @@ def evaluate(model, X_train, y_train, X_test, y_test, cv):
     }
 
 
-def feature_ranking(top_n=10, metric="CV_AUC"):
+def feature_ranking(top_n=10, metric="CV_AUC", operation="MinMax", lag_type="NormalLag", df=pd.read_csv("dane_trening.csv")):
     if metric not in SCORING:
         raise ValueError(f"metric musi być jednym z: {list(SCORING)}")
 
     lag = rank_lag.choose_lag(ALL_MODELS)
-    models = load_models(lag)
-    X_train, y_train, X_test, y_test, cv = load_data(lag)
+    models = load_models(lag, operation, lag_type)
+    X_train, y_train, X_test, y_test, cv = load_data(lag, df)
     if not 1 <= top_n <= X_train.shape[1]:
         raise ValueError(f"top_n musi być z przedziału 1-{X_train.shape[1]}")
 
     ranking = rank_features(
-        importance(models, X_train, y_train),
-        stepwise(models, X_train, y_train, cv, metric),
-        boruta(models, X_train, y_train),
+        importance(models, X_train, y_train, operation),
+        stepwise(models, X_train, y_train, pipeline.CV_dates(X_train, 5), metric),
+        boruta(models, X_train, y_train, operation),
     )
     top = list(ranking.index[:top_n])
     results = pd.DataFrame([
@@ -117,15 +126,3 @@ def feature_ranking(top_n=10, metric="CV_AUC"):
         for m, model in models.items()
     ]).sort_values(metric, ascending=False, ignore_index=True)
     return ranking, top, results
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--top", type=int, default=10)
-    parser.add_argument("--metric", choices=list(SCORING), default="CV_AUC")
-    args = parser.parse_args()
-
-    ranking, top, results = feature_ranking(args.top, args.metric)
-    print(ranking.round(2))
-    print(f"\nTop {args.top}: {top}\n")
-    print(results.round(3))

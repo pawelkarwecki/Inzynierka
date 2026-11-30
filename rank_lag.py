@@ -4,9 +4,8 @@ import numpy as np
 import warnings
 warnings.filterwarnings("ignore")
 
-final_results = pd.read_csv("final_results_I.csv")
 
-def metrics_rank(model_name):
+def metrics_rank(model_name, final_results):
 
     metrics = {"CV_Accuracy": 0.35,
                 "CV_AUC": 0.35,
@@ -35,7 +34,7 @@ def metrics_rank(model_name):
     rank_df = rank_df.iloc[:, [-2, 0, 1, 2, 3, -1]]
     return rank_df
 
-def details_resolve(freq): 
+def details_resolve(freq, final_results, operation, lag_type): 
     metrics = {
                 "Accuracy": 1,
                 "AUC": 1,
@@ -48,13 +47,13 @@ def details_resolve(freq):
     for model in final_results["Model"].unique():
 
         for metric, direction in metrics.items():
-            path1 = f"models/MinMax/{model}/best_lag_{freq[0][0]}_MinMax_{model}.joblib"
+            path1 = f"models/{operation}/{model}/best_{lag_type}_{freq[0][0]}_{operation}_{model}.joblib"
             artifact1 = joblib.load(path1)
 
             lag1 = np.array([fold[metric] for fold in artifact1["cv_metrics"]
                             if pd.notna(fold[metric])])
 
-            path2 = f"models/MinMax/{model}/best_lag_{freq[1][0]}_MinMax_{model}.joblib"
+            path2 = f"models/{operation}/{model}/best_{lag_type}_{freq[1][0]}_{operation}_{model}.joblib"
             artifact2 = joblib.load(path2)
 
             lag2 = np.array([fold[metric] for fold in artifact2["cv_metrics"]
@@ -104,10 +103,10 @@ def details_resolve(freq):
     else:
         return freq[1][0]
 
-def choose_lag(model_names):
+def choose_lag(model_names, final_results):
     rank_pos = {i: 0 for i in range(2, 11)}
     for name in model_names:
-        df = metrics_rank(name)
+        df = metrics_rank(name, final_results)
         df.sort_values(by = "Avg_Rank", ascending = True, inplace = True)
         for i in range(0, len(df)):
             lag = df.iloc[i,0]
@@ -120,9 +119,9 @@ def choose_lag(model_names):
     else:
         winners = {rank_pos[i][0]: 0 for i in range(0, 3)}
 
-        compare_1 = details_resolve(rank_pos[0:2])
-        compare_2 = details_resolve([rank_poss for index, rank_poss in enumerate(rank_pos) if (index == 0) or (index == 2)])
-        compare_3 = details_resolve(rank_pos[1:3])
+        compare_1 = details_resolve(rank_pos[0:2], final_results)
+        compare_2 = details_resolve([rank_poss for index, rank_poss in enumerate(rank_pos) if (index == 0) or (index == 2)], final_results)
+        compare_3 = details_resolve(rank_pos[1:3], final_results)
 
         winners[compare_1] +=1
         winners[compare_2] += 1

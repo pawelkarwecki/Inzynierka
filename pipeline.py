@@ -29,14 +29,6 @@ models_with_params = {
         }
     },
 
-    "RandomForest": {
-        "model": RandomForestClassifier(random_state=42),
-        "params": {
-            "n_estimators": [50, 100, 200],
-            "max_depth": [None, 5, 10]
-        }
-    },
-
     "SVM": {
         "model": SVC(probability=False, random_state=42),
         "params": {
@@ -66,65 +58,96 @@ models_with_params = {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5]
         }
-    }
+    },
+
+    "RandomForest": {
+            "model": RandomForestClassifier(random_state=42),
+            "params": {
+                "n_estimators": [50, 100, 200],
+                "max_depth": [None, 5, 10]
+            }
+        }
 }
 
-# przy split=20 najmniejszy fold treningowy ma 11 meczów, stąd małe n_neighbors, min_samples_leaf i min_child_weight
+
+FIXED_PARAMS = {
+    "KNN": {"p": 2},
+    "SVM": {"kernel": "rbf"},
+    "LogisticRegression": {"max_iter": 1000},
+    "StochasticGradientBoosting": {
+        "n_estimators": 100,
+        "min_samples_split": 2,
+        "random_state": 42,
+    },
+    "XGBoost": {
+        "n_estimators": 100,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "gamma": 0.0,
+        "reg_alpha": 0.0,
+        "random_state": 42,
+    },
+    "RandomForest": {
+        "n_estimators": 300,
+        "min_samples_split": 2,
+        "random_state": 42,
+    },
+}
+
+
 def optuna_params(trial, model_name):
+    fixed = dict(FIXED_PARAMS[model_name])
 
     if model_name == "KNN":
-        return {
-            "n_neighbors": trial.suggest_int("n_neighbors", 3, 10),
-            "weights": trial.suggest_categorical("weights", ["uniform", "distance"]),
-            "p": trial.suggest_int("p", 1, 2)
-        }
-
-    elif model_name == "RandomForest":
-        return {
-            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
-            "max_depth": trial.suggest_int("max_depth", 2, 12),
-            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 1, 10),
-            "max_features": trial.suggest_float("max_features", 0.1, 1.0)
+        tuned = {
+            "n_neighbors": trial.suggest_int("n_neighbors", 3, 15),
+            "weights": trial.suggest_categorical("weights", ["uniform", "distance"])
         }
 
     elif model_name == "SVM":
-        params = {
-            "C": trial.suggest_float("C", 0.01, 50, log=True),
-            "kernel": trial.suggest_categorical("kernel", ["linear", "rbf"])
+        tuned = {
+            "C": trial.suggest_float("C", 1e-2, 10, log=True),
+            "gamma": trial.suggest_float("gamma", 1e-3, 10, log=True),
         }
-        if params["kernel"] == "rbf":
-            params["gamma"] = trial.suggest_float("gamma", 1e-3, 10, log=True)
-        return params
 
     elif model_name == "LogisticRegression":
-        return {
-            "C": trial.suggest_float("C", 1e-3, 100, log=True)
+        tuned = {
+            "C": trial.suggest_float("C", 1e-3, 10, log=True),
         }
 
     elif model_name == "StochasticGradientBoosting":
-        return {
-            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
-            "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
-            "max_depth": trial.suggest_int("max_depth", 2, 6),
-            "subsample": trial.suggest_float("subsample", 0.5, 1.0),
-            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 1, 10)
+        tuned = {
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
+            "max_depth": trial.suggest_int("max_depth", 1, 2),
+            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 2, 8),
+            "subsample": trial.suggest_float("subsample", 0.5, 0.9),  # <1 => "stochastic"
         }
 
     elif model_name == "XGBoost":
-        return {
-            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
-            "max_depth": trial.suggest_int("max_depth", 2, 8),
-            "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
-            "subsample": trial.suggest_float("subsample", 0.5, 1.0),
-            "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
-            "min_child_weight": trial.suggest_int("min_child_weight", 1, 5)
+        tuned = {
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
+            "max_depth": trial.suggest_int("max_depth", 2, 6),
+            "min_child_weight": trial.suggest_float("min_child_weight", 0.5, 4.0, log=True),
+            "reg_lambda": trial.suggest_float("reg_lambda", 1.0, 30.0, log=True),
         }
 
+    elif model_name == "RandomForest":
+        tuned = {
+            "max_depth": trial.suggest_int("max_depth", 2, 4),
+            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 2, 8),
+            "max_features": trial.suggest_float("max_features", 0.2, 0.7),
+        }
 
-def dataset_lag_prepare(df, n, weights = None, stats = ['FGM', 'FG_PCT', 'FG3M', 'FG3_PCT', 'FTM', 
+    else:
+        raise ValueError(f"Nieznany model: {model_name}")
+
+    return {**fixed, **tuned}
+
+
+def dataset_lag_prepare(df, n, lag_type = None, stats = ['FGM', 'FG_PCT', 'FG3M', 'FG3_PCT', 'FTM', 
             'FT_PCT', 'OREB', 'DREB', 'REB', 'AST', 'STL', 'BLK', 'PF', 
             'PTS', 'PLUS_MINUS', 'SPREAD', 'REST_DAYS', 'TOV_PCT', 'OREB_PCT', 'FT_RATE']):
-    lagged_df = lagCreator.lag_create(df, n, weights)
+    lagged_df = lagCreator.lag_create(df, n, lag_type)
 
     wspolne = ["GAME_ID", "GAME_DATE", "ELO", "ELO_OPP"]
 
@@ -139,6 +162,7 @@ def dataset_lag_prepare(df, n, weights = None, stats = ['FGM', 'FG_PCT', 'FG3M',
         suffixes=('', '_OPP')
     )
 
+    merged.sort_values(by="GAME_DATE", ascending = True, inplace = True)
     return merged
 
 def dataset_split(df):
@@ -162,42 +186,33 @@ def dataset_transform(X_fit, X_apply, operation):
     return X_fit_transformed, X_apply_transformed, transformer
 
 
-def CV_dates(dates, split = 5):
-    dates = pd.Series(dates).reset_index(drop=True)
-    unique_dates = np.sort(dates.unique())
-
-    splitter = TimeSeriesSplit(n_splits=split)
+def CV_dates(df, split = 20):
+    n = len(df)
+    n_blocks = split + 1                    
+    bounds = np.linspace(0, n, num = n_blocks + 1).round().astype(int)
 
     splits = []
-
-    prev_val_start = None
-
-    for train_idx, val_idx in splitter.split(unique_dates):
-        train_start = train_idx[0] if prev_val_start is None else prev_val_start
-        train_dates = unique_dates[train_start:val_idx[0]]
-        val_dates = unique_dates[val_idx]
-
-        train_rows = np.flatnonzero(
-            dates.isin(train_dates).to_numpy()
-        )
-
-        val_rows = np.flatnonzero(
-            dates.isin(val_dates).to_numpy()
-        )
-
-        splits.append((train_rows, val_rows))
-        prev_val_start = val_idx[0]
+    for i in range(split):
+        t_start = bounds[i]
+        t_end = bounds[i + 1]                  
+        v_end = bounds[i + 2] 
+        splits.append([[i for i in range(t_start,t_end)], [i for i in range(t_end,v_end)]])
 
     return splits
 
-def date_folds(dates, split = 10):
-    dates = pd.Series(dates).reset_index(drop=True)
-    unique_dates = dates.sort_values().unique()
+def date_folds(df, split = 10):
+    n = len(df)
+    n_blocks = split + 1                    
+    bounds = np.linspace(0, n, num = n_blocks + 1).round().astype(int)
 
-    return [
-        dates.index[dates.isin(date_group)].to_numpy()
-        for date_group in np.array_split(unique_dates, min(split, len(unique_dates)))
-    ]
+    splits = []
+    for i in range(split):
+        t_start = bounds[i]
+        t_end = bounds[i+1]
+        splits.append([i for i in range(t_start, t_end)])
+
+    return splits
+
 
 def cv_evaluate(X_train, y_train, model_name, params, operation, cv_splits):
 
@@ -250,8 +265,6 @@ def cv_evaluate(X_train, y_train, model_name, params, operation, cv_splits):
 def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, save_dir=None,
                 use_optuna=False, n_trials=100, features=None):
 
-    train_dates = X_train["GAME_DATE"]
-    test_dates = X_test["GAME_DATE"]
 
     results = []
     best_models = {}
@@ -268,10 +281,10 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
     if features is not None:
         X_train, X_test = X_train[features], X_test[features]
 
-    cv_splits = CV_dates(train_dates, split)
-    test_splits = date_folds(test_dates, split)
+    cv_splits = CV_dates(X_train, split)
+    test_splits = date_folds(X_test, split)
 
-    for model_name, params in models_with_params.items():
+    for model_name, params in model.items():
 
         best_score = -np.inf
         best_params = None
@@ -282,12 +295,21 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
         if use_optuna:
 
             def objective(trial):
-                fold_results = cv_evaluate(X_train, y_train, model_name, optuna_params(trial, model_name),
+                trial_params = optuna_params(trial, model_name)
+                fold_results = cv_evaluate(X_train, y_train, model_name, trial_params,
                                            operation, cv_splits)
                 trial.set_user_attr("fold_results", fold_results)
-                return pd.DataFrame(fold_results).mean()["Accuracy"]
+                trial.set_user_attr("fold_results", fold_results)
+                return pd.DataFrame(fold_results).mean()["AUC"]
 
-            study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=42))
+            sampler = optuna.samplers.TPESampler(
+                        n_startup_trials=20,
+                        n_ei_candidates=64,
+                        multivariate=True,
+                        seed=42,
+                    )
+
+            study = optuna.create_study(direction="maximize", sampler=sampler)
             study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
 
             best_params = study.best_params
@@ -301,8 +323,8 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
 
                 mean_results = pd.DataFrame(fold_results).mean()
 
-                if mean_results["Accuracy"] > best_score:
-                    best_score = mean_results["Accuracy"]
+                if mean_results["AUC"] > best_score:
+                    best_score = mean_results["AUC"]
                     best_params = params
                     best_cv_metrics = mean_results
                     best_fold_metrics = [dict(metrics) for metrics in fold_results]
