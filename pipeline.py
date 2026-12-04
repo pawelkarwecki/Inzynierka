@@ -70,19 +70,18 @@ models_with_params = {
 }
 
 
+# Zakresy pod CV_dates z 20 foldami: w Optunie model uczy się na 1 bloku (~29 meczów),
+# a końcowo na całym zbiorze treningowym (~610). Liście drzew podajemy jako ułamek liczby próbek,
+# żeby ten sam parametr znaczył to samo przy każdej wielkości zbioru.
 FIXED_PARAMS = {
-    "KNN": {"p": 2},
+    "KNN": {},
     "SVM": {"kernel": "rbf"},
-    "LogisticRegression": {"max_iter": 1000},
+    "LogisticRegression": {"max_iter": 5000},
     "StochasticGradientBoosting": {
-        "n_estimators": 100,
         "min_samples_split": 2,
         "random_state": 42,
     },
     "XGBoost": {
-        "n_estimators": 100,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
         "gamma": 0.0,
         "reg_alpha": 0.0,
         "random_state": 42,
@@ -100,13 +99,15 @@ def optuna_params(trial, model_name):
 
     if model_name == "KNN":
         tuned = {
-            "n_neighbors": trial.suggest_int("n_neighbors", 3, 15),
-            "weights": trial.suggest_categorical("weights", ["uniform", "distance"])
+            # górna granica < ~29 meczów w bloku treningowym CV
+            "n_neighbors": trial.suggest_int("n_neighbors", 3, 25, step=2),
+            "weights": trial.suggest_categorical("weights", ["uniform", "distance"]),
+            "p": trial.suggest_int("p", 1, 2),
         }
 
     elif model_name == "SVM":
         tuned = {
-            "C": trial.suggest_float("C", 1e-2, 10, log=True),
+            "C": trial.suggest_float("C", 1e-2, 100, log=True),
             "gamma": trial.suggest_float("gamma", 1e-3, 10, log=True),
         }
 
@@ -117,25 +118,31 @@ def optuna_params(trial, model_name):
 
     elif model_name == "StochasticGradientBoosting":
         tuned = {
+            # liczba drzew i learning rate strojone razem - przy stałych 100 drzewach małe lr niedouczało
+            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
             "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
-            "max_depth": trial.suggest_int("max_depth", 1, 2),
-            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 2, 8),
+            "max_depth": trial.suggest_int("max_depth", 1, 3),
+            "min_samples_leaf": trial.suggest_float("min_samples_leaf", 0.01, 0.15, log=True),
             "subsample": trial.suggest_float("subsample", 0.5, 0.9),  # <1 => "stochastic"
         }
 
     elif model_name == "XGBoost":
         tuned = {
+            "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
             "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
-            "max_depth": trial.suggest_int("max_depth", 2, 6),
-            "min_child_weight": trial.suggest_float("min_child_weight", 0.5, 4.0, log=True),
+            "max_depth": trial.suggest_int("max_depth", 1, 4),
+            # hesjan logloss to ok. 0.25 na mecz, więc 5 to ok. 20 meczów - więcej blokowałoby podziały na ~29 meczach
+            "min_child_weight": trial.suggest_float("min_child_weight", 0.5, 5.0, log=True),
             "reg_lambda": trial.suggest_float("reg_lambda", 1.0, 30.0, log=True),
+            "subsample": trial.suggest_float("subsample", 0.5, 1.0),
+            "colsample_bytree": trial.suggest_float("colsample_bytree", 0.5, 1.0),
         }
 
     elif model_name == "RandomForest":
         tuned = {
-            "max_depth": trial.suggest_int("max_depth", 2, 4),
-            "min_samples_leaf": trial.suggest_int("min_samples_leaf", 2, 8),
-            "max_features": trial.suggest_float("max_features", 0.2, 0.7),
+            "max_depth": trial.suggest_int("max_depth", 2, 6),
+            "min_samples_leaf": trial.suggest_float("min_samples_leaf", 0.01, 0.15, log=True),
+            "max_features": trial.suggest_float("max_features", 0.1, 0.7),
         }
 
     else:
@@ -202,7 +209,7 @@ def CV_dates(df, split = 20):
 
 def date_folds(df, split = 10):
     n = len(df)
-    n_blocks = split + 1                    
+    n_blocks = split
     bounds = np.linspace(0, n, num = n_blocks + 1).round().astype(int)
 
     splits = []
@@ -312,7 +319,8 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
             study = optuna.create_study(direction="maximize", sampler=sampler)
             study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
 
-            best_params = study.best_params
+            # study.best_params zawiera tylko strojone parametry - bez FIXED_PARAMS model końcowy różniłby się od tego z CV
+            best_params = {**FIXED_PARAMS[model_name], **study.best_params}
             best_fold_metrics = study.best_trial.user_attrs["fold_results"]
             best_cv_metrics = pd.DataFrame(best_fold_metrics).mean()
 

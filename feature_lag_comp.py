@@ -13,16 +13,17 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
     OUTPUT_DIR = Path(f"models_optuna_features/{lag_type}/{operation}")
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    df = pipeline.dataset_lag_prepare(dane, lag_n)
+    df = pipeline.dataset_lag_prepare(dane, lag_n, lag_type)
     X_train, y_train, X_test, y_test = pipeline.dataset_split(df)
 
     # Załaduj modele selekcyjne wyłącznie z models/.
     print(f"Lag: {lag_n}. Ładowanie zapisanych modeli...")
     saved_models = {}
+    models_dir = Path("models") / "WeightLag" if lag_type == "WeightLag" else Path("models")
 
     for name in fr.ALL_MODELS:
         model_path = (
-            Path("models") / operation / name
+            models_dir / operation / name
             / f"best_lag_{lag_n}_{operation}_{name}.joblib"
         )
         if not model_path.is_file():
@@ -32,7 +33,7 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
     tree_models = {name: saved_models[name] for name in fr.MODELS}
 
     # Zbiór treningowy do selekcji.
-    X_select, y_select, _, _, _ = fr.load_data(lag_n, dane)
+    X_select, y_select, _, _, _ = fr.load_data(lag_n, dane, lag_type)
 
     print("Wyznaczanie Stepwise dla wszystkich modeli...")
     stepwise_features = fr.stepwise(

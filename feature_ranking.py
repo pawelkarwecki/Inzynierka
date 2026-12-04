@@ -21,8 +21,8 @@ SPLIT = 20
 DROP_COLUMNS = ["GAME_ID", "GAME_DATE", "TEAM_ABBREVIATION", "MATCHUP", "SPREAD_OPP"]
 
 
-def load_data(lag, df):
-    df = pipeline.dataset_lag_prepare(df, lag)
+def load_data(lag, df, lag_type):
+    df = pipeline.dataset_lag_prepare(df, lag, lag_type)
     X_train, y_train, X_test, y_test = pipeline.dataset_split(df)
     cv = pipeline.CV_dates(X_train, SPLIT)
     X_train = X_train.drop(columns=DROP_COLUMNS).reset_index(drop=True)
@@ -111,7 +111,7 @@ def feature_ranking(top_n=10, metric="CV_AUC", operation="MinMax", lag_type="Nor
 
     lag = rank_lag.choose_lag(ALL_MODELS)
     models = load_models(lag, operation, lag_type)
-    X_train, y_train, X_test, y_test, cv = load_data(lag, df)
+    X_train, y_train, X_test, y_test, cv = load_data(lag, df, lag_type)
     if not 1 <= top_n <= X_train.shape[1]:
         raise ValueError(f"top_n musi być z przedziału 1-{X_train.shape[1]}")
 
