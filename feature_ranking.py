@@ -55,7 +55,7 @@ def stepwise(models, X, y, metric, operation, cv):
     selected = {}
     for m, model in models.items():
         sfs = SequentialFeatureSelector(make_model(model, operation), n_features_to_select="auto", tol=0.001,
-                                        direction="forward", scoring=SCORING[metric], cv=cv, n_jobs=2)
+                                        direction="forward", scoring=SCORING[metric], cv=cv, n_jobs=-2)  # wszystkie wątki poza jednym
         selected[m] = list(sfs.fit(X, y).get_feature_names_out())
     return selected
 
@@ -117,7 +117,7 @@ def feature_ranking(top_n=10, metric="CV_AUC", operation="MinMax", lag_type="Nor
 
     ranking = rank_features(
         importance(models, X_train, y_train, operation),
-        stepwise(models, X_train, y_train, pipeline.CV_dates(X_train, 5), metric),
+        stepwise(models, X_train, y_train, pipeline.CV_dates(X_train, SPLIT), metric),
         boruta(models, X_train, y_train, operation),
     )
     top = list(ranking.index[:top_n])

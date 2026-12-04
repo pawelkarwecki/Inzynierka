@@ -37,7 +37,7 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
 
     print("Wyznaczanie Stepwise dla wszystkich modeli...")
     stepwise_features = fr.stepwise(
-        saved_models, X_select, y_select, "CV_Accuracy", operation, pipeline.CV_dates(X_train, 5)
+        saved_models, X_select, y_select, "CV_Accuracy", operation, pipeline.CV_dates(X_train, split)
     )
 
     print("Wyznaczanie feature importance i Boruty dla modeli drzewiastych...")
