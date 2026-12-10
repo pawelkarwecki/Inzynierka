@@ -307,7 +307,7 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
                                            operation, cv_splits)
                 trial.set_user_attr("fold_results", fold_results)
                 trial.set_user_attr("fold_results", fold_results)
-                return pd.DataFrame(fold_results).mean()["AUC"]
+                return pd.DataFrame(fold_results).mean()["Accuracy"]
 
             sampler = optuna.samplers.TPESampler(
                         n_startup_trials=20,
@@ -331,8 +331,8 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
 
                 mean_results = pd.DataFrame(fold_results).mean()
 
-                if mean_results["AUC"] > best_score:
-                    best_score = mean_results["AUC"]
+                if mean_results["Accuracy"] > best_score:
+                    best_score = mean_results["Accuracy"]
                     best_params = params
                     best_cv_metrics = mean_results
                     best_fold_metrics = [dict(metrics) for metrics in fold_results]

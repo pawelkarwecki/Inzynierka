@@ -7,8 +7,8 @@ warnings.filterwarnings("ignore")
 
 def metrics_rank(model_name, final_results):
 
-    metrics = {"CV_Accuracy": 0.35,
-                "CV_AUC": 0.35,
+    metrics = {"CV_Accuracy": 0.4,
+                "CV_AUC": 0.3,
                 "CV_F1": 0.15, 
                 "CV_Log-loss": 0.15}
 
@@ -47,17 +47,30 @@ def details_resolve(freq, final_results, operation, lag_type):
     for model in final_results["Model"].unique():
 
         for metric, direction in metrics.items():
-            path1 = f"models/{operation}/{model}/best_{lag_type}_{freq[0][0]}_{operation}_{model}.joblib"
-            artifact1 = joblib.load(path1)
+            if lag_type == "WeightLag":
+                path1 = f"models/WeightLag/{operation}/{model}/best_lag_{freq[0][0]}_{operation}_{model}.joblib"
+                artifact1 = joblib.load(path1)
 
-            lag1 = np.array([fold[metric] for fold in artifact1["cv_metrics"]
-                            if pd.notna(fold[metric])])
+                lag1 = np.array([fold[metric] for fold in artifact1["cv_metrics"]
+                                if pd.notna(fold[metric])])
 
-            path2 = f"models/{operation}/{model}/best_{lag_type}_{freq[1][0]}_{operation}_{model}.joblib"
-            artifact2 = joblib.load(path2)
+                path2 = f"models/WeightLag/{operation}/{model}/best_lag_{freq[1][0]}_{operation}_{model}.joblib"
+                artifact2 = joblib.load(path2)
 
-            lag2 = np.array([fold[metric] for fold in artifact2["cv_metrics"]
-                            if pd.notna(fold[metric])])
+                lag2 = np.array([fold[metric] for fold in artifact2["cv_metrics"]
+                                if pd.notna(fold[metric])])
+            else:
+                path1 = f"models/{operation}/{model}/best_lag_{freq[0][0]}_{operation}_{model}.joblib"
+                artifact1 = joblib.load(path1)
+
+                lag1 = np.array([fold[metric] for fold in artifact1["cv_metrics"]
+                                if pd.notna(fold[metric])])
+
+                path2 = f"models/{operation}/{model}/best_lag_{freq[1][0]}_{operation}_{model}.joblib"
+                artifact2 = joblib.load(path2)
+
+                lag2 = np.array([fold[metric] for fold in artifact2["cv_metrics"]
+                                if pd.notna(fold[metric])])
 
             diff = direction * (lag1 - lag2)
 
@@ -94,8 +107,6 @@ def details_resolve(freq, final_results, operation, lag_type):
     comparison_df = pd.DataFrame(comparison)
     lag1_wins = sum(comparison_df["Better_AVG"] == f"{freq[0][0]}") + sum(comparison_df["Most_wins"] == f"{freq[0][0]}")
     lag2_wins = sum(comparison_df["Better_AVG"] == f"{freq[1][0]}") + sum(comparison_df["Most_wins"] == f"{freq[1][0]}")
-    print(freq[0][0], lag1_wins)
-    print(freq[1][0], lag2_wins)
     if lag1_wins > lag2_wins:
         return freq[0][0]
     elif lag1_wins == lag2_wins:
@@ -103,7 +114,7 @@ def details_resolve(freq, final_results, operation, lag_type):
     else:
         return freq[1][0]
 
-def choose_lag(model_names, final_results):
+def choose_lag(model_names, final_results, operation, lag_type):
     rank_pos = {i: 0 for i in range(2, 11)}
     for name in model_names:
         df = metrics_rank(name, final_results)
@@ -119,9 +130,9 @@ def choose_lag(model_names, final_results):
     else:
         winners = {rank_pos[i][0]: 0 for i in range(0, 3)}
 
-        compare_1 = details_resolve(rank_pos[0:2], final_results)
-        compare_2 = details_resolve([rank_poss for index, rank_poss in enumerate(rank_pos) if (index == 0) or (index == 2)], final_results)
-        compare_3 = details_resolve(rank_pos[1:3], final_results)
+        compare_1 = details_resolve(rank_pos[0:2], final_results, operation, lag_type)
+        compare_2 = details_resolve([rank_poss for index, rank_poss in enumerate(rank_pos) if (index == 0) or (index == 2)], final_results, operation, lag_type)
+        compare_3 = details_resolve(rank_pos[1:3], final_results, operation, lag_type)
 
         winners[compare_1] +=1
         winners[compare_2] += 1

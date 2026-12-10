@@ -10,7 +10,7 @@ SPLIT = 20
 N_TRIALS = 100
 
 def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split=20, n_trials=100, lag_type="NormalLag", operation="MinMax"):
-    OUTPUT_DIR = Path(f"models_optuna_features/{lag_type}/{operation}")
+    OUTPUT_DIR = Path(f"models_optuna_features_accuracy/{lag_type}/{operation}")
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     df = pipeline.dataset_lag_prepare(dane, lag_n, lag_type)

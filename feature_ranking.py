@@ -31,7 +31,9 @@ def load_data(lag, df, lag_type):
 
 
 def load_models(lag, operation, lag_type):
-    return {m: joblib.load(f"models/{operation}/{m}/best_{lag_type}_{lag}_{operation}_{m}.joblib")["model"] for m in MODELS}
+    if lag_type == "WeightLag":
+        return {m: joblib.load(f"models/WeightLag/{operation}/{m}/best_{lag}_{operation}_{m}.joblib")["model"] for m in MODELS}
+    return {m: joblib.load(f"models/{operation}/{m}/best__{lag}_{operation}_{m}.joblib")["model"] for m in MODELS}
 
 
 def make_model(model, operation):
@@ -105,11 +107,12 @@ def evaluate(model, X_train, y_train, X_test, y_test, cv, operation):
     }
 
 
-def feature_ranking(top_n=10, metric="CV_AUC", operation="MinMax", lag_type="NormalLag", df=pd.read_csv("dane_trening.csv")):
+def feature_ranking(top_n=10, metric="CV_Accuracy", operation="MinMax", lag_type="NormalLag", df=pd.read_csv("dane_trening.csv"), 
+                    final_results=pd.read_csv("final_results_NormalLag_MinMax.csv"), cv = pipeline.CV_dates(pd.read_csv("dane_trening.csv"), SPLIT)):
     if metric not in SCORING:
         raise ValueError(f"metric musi być jednym z: {list(SCORING)}")
 
-    lag = rank_lag.choose_lag(ALL_MODELS)
+    lag = rank_lag.choose_lag(ALL_MODELS, final_results, operation, lag_type)
     models = load_models(lag, operation, lag_type)
     X_train, y_train, X_test, y_test, cv = load_data(lag, df, lag_type)
     if not 1 <= top_n <= X_train.shape[1]:
@@ -117,12 +120,12 @@ def feature_ranking(top_n=10, metric="CV_AUC", operation="MinMax", lag_type="Nor
 
     ranking = rank_features(
         importance(models, X_train, y_train, operation),
-        stepwise(models, X_train, y_train, pipeline.CV_dates(X_train, SPLIT), metric),
+        stepwise(models, X_train, y_train, metric, operation, cv=cv),
         boruta(models, X_train, y_train, operation),
     )
     top = list(ranking.index[:top_n])
     results = pd.DataFrame([
-        {"Model": m, **evaluate(model, X_train[top], y_train, X_test[top], y_test, cv)}
+        {"Model": m, **evaluate(model, X_train[top], y_train, X_test[top], y_test, cv, operation)}
         for m, model in models.items()
     ]).sort_values(metric, ascending=False, ignore_index=True)
     return ranking, top, results
