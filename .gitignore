@@ -1,2 +1,12 @@
-.pyc
-.venv
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Srodowiska wirtualne
+.venv*/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/

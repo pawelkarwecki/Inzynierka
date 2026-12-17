@@ -53,7 +53,6 @@ Każdy plik joblib to słownik z modelem, dopasowanym skalerem, parametrami, met
 ### Pozostałe
 
 - `requirements.txt` - lista bibliotek Pythona z wersjami.
-- `__pycache__/` i `.Rhistory` to pliki generowane automatycznie i można je pominąć.
 
 ## W jakiej kolejności to sprawdzać
 
