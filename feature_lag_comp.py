@@ -1,7 +1,6 @@
 import feature_ranking as fr
 import pandas as pd
 import pipeline
-
 from pathlib import Path
 import joblib
 
@@ -16,7 +15,6 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
     df = pipeline.dataset_lag_prepare(dane, lag_n, lag_type)
     X_train, y_train, X_test, y_test = pipeline.dataset_split(df)
 
-    # Załaduj modele selekcyjne wyłącznie z models/.
     print(f"Lag: {lag_n}. Ładowanie zapisanych modeli...")
     saved_models = {}
     models_dir = Path("models") / "WeightLag" if lag_type == "WeightLag" else Path("models")
@@ -32,7 +30,6 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
 
     tree_models = {name: saved_models[name] for name in fr.MODELS}
 
-    # Zbiór treningowy do selekcji.
     X_select, y_select, _, _, _ = fr.load_data(lag_n, dane, lag_type)
 
     print("Wyznaczanie Stepwise dla wszystkich modeli...")
@@ -55,7 +52,6 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
         for name, selector in boruta.items()
     }
 
-    # Ranking wykorzystuje wyłącznie wyniki modeli drzewiastych.
     stepwise_tree_features = {
         name: stepwise_features[name]
         for name in fr.MODELS
@@ -71,16 +67,15 @@ def feat_lag_comp(dane=pd.read_csv("dane_trening.csv"), lag_n=9, top_n=15, split
     print(ranking.head(top_n).to_string())
 
     feature_sets = {
-        "stepwise": stepwise_features,            # wszystkie modele
-        "importance": importance_features,        # tylko drzewa
-        "boruta": boruta_features,                # tylko drzewa
-        "ranking": {                               # wspólny zestaw dla wszystkich
+        "stepwise": stepwise_features,
+        "importance": importance_features,        
+        "boruta": boruta_features,                
+        "ranking": {                               
             name: common_ranking_features
             for name in fr.ALL_MODELS
         },
     }
 
-    # Zapisz ranking i dokładne zestawy cech przed długim treningiem.
     ranking.to_csv(OUTPUT_DIR / "feature_ranking.csv")
 
     selected_features_df = pd.DataFrame([

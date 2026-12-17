@@ -1,5 +1,3 @@
-import argparse
-
 import joblib
 import pandas as pd
 from boruta import BorutaPy
@@ -17,7 +15,6 @@ ALL_MODELS = ["KNN", "SVM", "LogisticRegression", "XGBoost", "StochasticGradient
 MODELS = ["RandomForest", "StochasticGradientBoosting", "XGBoost"]
 SCORING = {"CV_AUC": "roc_auc", "CV_Accuracy": "accuracy"}
 SPLIT = 20
-# SPREAD_OPP to dokładnie -SPREAD
 DROP_COLUMNS = ["GAME_ID", "GAME_DATE", "TEAM_ABBREVIATION", "MATCHUP", "SPREAD_OPP"]
 
 
@@ -57,7 +54,7 @@ def stepwise(models, X, y, metric, operation, cv):
     selected = {}
     for m, model in models.items():
         sfs = SequentialFeatureSelector(make_model(model, operation), n_features_to_select="auto", tol=0.001,
-                                        direction="forward", scoring=SCORING[metric], cv=cv, n_jobs=-2)  # wszystkie wątki poza jednym
+                                        direction="forward", scoring=SCORING[metric], cv=cv, n_jobs=-2)
         selected[m] = list(sfs.fit(X, y).get_feature_names_out())
     return selected
 
@@ -83,7 +80,7 @@ def rank_features(imp, selected, selectors):
         votes["boruta"] += selectors[m].support_ | selectors[m].support_weak_
     votes["Suma"] = votes.sum(axis=1)
 
-    # stepwise nie daje kolejności, więc remisy rozstrzygają tylko rankingi importance i Boruty
+    #stepwise nie daje kolejności, więc remisy rozstrzygają tylko rankingi importance i Boruty
     positions = pd.concat([
         imp.rank(ascending=False).add_prefix("imp_"),
         pd.DataFrame({m: s.ranking_ for m, s in selectors.items()}, index=imp.index).rank().add_prefix("boruta_"),
