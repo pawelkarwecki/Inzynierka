@@ -1,7 +1,5 @@
 import lagCreator
-from sklearn.preprocessing import MinMaxScaler, StandardScaler, PowerTransformer
-from sklearn.decomposition import PCA
-from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
@@ -9,7 +7,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import GradientBoostingClassifier
 from xgboost import XGBClassifier
 from sklearn.metrics import accuracy_score, roc_auc_score, f1_score, log_loss
-from sklearn.model_selection import TimeSeriesSplit, ParameterGrid
+from sklearn.model_selection import ParameterGrid
 from sklearn.base import clone
 import numpy as np
 import pandas as pd
@@ -68,11 +66,7 @@ models_with_params = {
             }
         }
 }
-
-
-# Zakresy pod CV_dates z 20 foldami: w Optunie model uczy się na 1 bloku (~29 meczów),
-# a końcowo na całym zbiorze treningowym (~610). Liście drzew podajemy jako ułamek liczby próbek,
-# żeby ten sam parametr znaczył to samo przy każdej wielkości zbioru.
+ 
 FIXED_PARAMS = {
     "KNN": {},
     "SVM": {"kernel": "rbf"},
@@ -99,7 +93,6 @@ def optuna_params(trial, model_name):
 
     if model_name == "KNN":
         tuned = {
-            # górna granica < ~29 meczów w bloku treningowym CV
             "n_neighbors": trial.suggest_int("n_neighbors", 3, 25, step=2),
             "weights": trial.suggest_categorical("weights", ["uniform", "distance"]),
             "p": trial.suggest_int("p", 1, 2),
@@ -118,12 +111,11 @@ def optuna_params(trial, model_name):
 
     elif model_name == "StochasticGradientBoosting":
         tuned = {
-            # liczba drzew i learning rate strojone razem - przy stałych 100 drzewach małe lr niedouczało
             "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
             "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
             "max_depth": trial.suggest_int("max_depth", 1, 3),
             "min_samples_leaf": trial.suggest_float("min_samples_leaf", 0.01, 0.15, log=True),
-            "subsample": trial.suggest_float("subsample", 0.5, 0.9),  # <1 => "stochastic"
+            "subsample": trial.suggest_float("subsample", 0.5, 0.9),
         }
 
     elif model_name == "XGBoost":
@@ -131,7 +123,6 @@ def optuna_params(trial, model_name):
             "n_estimators": trial.suggest_int("n_estimators", 50, 400, step=50),
             "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
             "max_depth": trial.suggest_int("max_depth", 1, 4),
-            # hesjan logloss to ok. 0.25 na mecz, więc 5 to ok. 20 meczów - więcej blokowałoby podziały na ~29 meczach
             "min_child_weight": trial.suggest_float("min_child_weight", 0.5, 5.0, log=True),
             "reg_lambda": trial.suggest_float("reg_lambda", 1.0, 30.0, log=True),
             "subsample": trial.suggest_float("subsample", 0.5, 1.0),
@@ -232,7 +223,6 @@ def cv_evaluate(X_train, y_train, model_name, params, operation, cv_splits):
         y_fold_train = y_train.iloc[train_idx]
         y_fold_val = y_train.iloc[val_idx]
 
-        # Transformacja bez leakage
         X_fold_train_t, X_fold_val_t, _ = dataset_transform(
             X_fold_train,
             X_fold_val,
@@ -319,7 +309,6 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
             study = optuna.create_study(direction="maximize", sampler=sampler)
             study.optimize(objective, n_trials=n_trials, show_progress_bar=True)
 
-            # study.best_params zawiera tylko strojone parametry - bez FIXED_PARAMS model końcowy różniłby się od tego z CV
             best_params = {**FIXED_PARAMS[model_name], **study.best_params}
             best_fold_metrics = study.best_trial.user_attrs["fold_results"]
             best_cv_metrics = pd.DataFrame(best_fold_metrics).mean()
@@ -417,7 +406,3 @@ def model_train(X_train, y_train, X_test, y_test, model, operation, split, lag, 
             )
 
     return results_df, best_models
-
-# Ranking cech, a później zaimplenetować optunę
-# feature importance, stepwise, boruta i dojść do wniosków
-# random forest, sgb i xgboost bo mają wbudowane 

@@ -18,7 +18,7 @@ def metrics_rank(model_name, final_results):
 
     for stat in list(metrics.keys()):
         if stat == "CV_Log-loss":
-            df[stat] = -df[stat]  # Negatywna log-loss, aby rankować w kolejności rosnącej
+            df[stat] = -df[stat]
         stat_rank = (
             df.groupby("Lag", sort=True)[stat]
                 .mean()

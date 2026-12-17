@@ -77,9 +77,6 @@ class EloRating:
         self.home_advantage = home_advantage
         self.K = K
 
-    #def calculate_K(self, mov, elo_diff_winner):
-        #return self.K * (mov + 3) ** 0.8 / (7.5 + 0.006 * elo_diff_winner)
-
     def new_season(self, elo):
         return 0.75 * elo + 0.25 * self.mean_elo
 
